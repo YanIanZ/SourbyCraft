@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: YanIanZ <iwayanbagusaryadarma@student.telkomuniversity.ac.id>
+Date: Sun, 29 Nov 2026 18:52:28 +0700
+Subject: [PATCH] SourbyCraft - world map survives worlds loading and unloading
+ on different threads
+
+CraftServer.worlds was a plain LinkedHashMap. A world is added on the thread that creates it and removed on its world shutdown thread (WorldShutdownThread), with no lock, while every thread reads it. On a live island server, during 243 island world loads and 169 unloads in about an hour, Bukkit.getWorlds() began to carry a null element and kept it until the stop: a plugin's idle-world sweep, the spark configuration provider and other getWorlds() readers threw a NullPointerException on every call, and island worlds were no longer unloaded. A colliding add and remove on the unsynchronised map (its size left ahead of its entries) is the explanation that fits the code and the logs; it was not reproduced.
+
+The map is now dev.iyanz.sourbycraft.world.SnapshotLinkedMap: writes copy the map under one lock, readers never lock, insertion order is kept, nulls are refused at the write. Its views are read-only snapshots.
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+index 9ae7304224b8aace12015bd4b655ab8a0a52ac97..d2aa86cfe6f1f0015534d0f3d35fdd719e037f94 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -280,7 +280,7 @@ public final class CraftServer implements Server {
+     private final StructureManager structureManager;
+     final DedicatedServer console;
+     private final DedicatedPlayerList playerList;
+-    public final Map<String, World> worlds = new LinkedHashMap<>();
++    public final Map<String, World> worlds = new dev.iyanz.sourbycraft.world.SnapshotLinkedMap<>(); // SourbyCraft - added and removed on different threads, read on all of them
+     private YamlConfiguration configuration;
+     private YamlConfiguration commandsConfiguration;
+     private final Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));

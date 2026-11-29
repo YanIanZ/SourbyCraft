@@ -62,6 +62,20 @@ Rencana dan keputusan OD-1…4: [BUILD-51-55-PLAN.md](releases/BUILD-51-55-PLAN.
   `guards/OffRegionWorldReads`; `enforced` dan pemanggil lain tetap exception; pemanggil tetap di thread yang salah); log `generated an exception while executing task` dideduplikasi per signature, satu stack trace
   lalu maksimal satu ringkasan per menit (`bridge/ExceptionSignatures`, Paper 0030). Kode ditulis, dikompilasi; belum
   diuji owner: TO-B57-01…04 di [catatan rilis Build 57](releases/26.2-build-57-aurora-nexus.md).
+- [-] Setelah Build 57 (permintaan owner 2026-11-29: daftar world) — `CraftServer.worlds` dan peta level
+  `MinecraftServer` aman saat world dimuat dan di-unload di thread berbeda. Latar: server Island live (r57), saat 243
+  load dan 169 unload world island dalam sekitar satu jam, `Bukkit.getWorlds()` mulai berisi elemen `null` sampai
+  server dimatikan; sweep unload world kosong milik addon, provider konfigurasi spark dan pembaca `getWorlds()` lain
+  melempar `NullPointerException` tiap panggilan, world island tidak lagi di-unload. `worlds` tadinya `LinkedHashMap`
+  biasa: ditambah di thread pembuat world, dihapus di `WorldShutdownThread`, tanpa kunci. Penyebab ini cocok dengan
+  kode dan log; tidak direproduksi. Perubahan: Paper 0031 (`worlds` = `world/SnapshotLinkedMap`: tulis menyalin di
+  bawah satu kunci, baca tanpa kunci, urutan sisip tetap, `null` ditolak saat tulis, view read-only) dan MC 0089
+  (`addLevel`/`removeLevel` di bawah satu kunci: dua penulis copy-and-replace tanpa kunci kehilangan salah satu
+  perubahan). Kode ditulis, dikompilasi (`:sourbycraft-server:compileJava`,
+  `compileTestJava`); `SnapshotLinkedMapTest` ditulis, tidak dijalankan agen; belum diuji owner:
+  (1) boot + `/awf` buat/muat/unload banyak world bersamaan, lalu `Bukkit.getWorlds()` tanpa `null`
+  (`/spark health` tidak lagi error di provider konfigurasi); (2) world island kosong di-unload setelah
+  `unload-delay`; (3) plugin yang memakai `Bukkit.getWorlds().get(0)` tetap mendapat world utama.
 
 ---
 
