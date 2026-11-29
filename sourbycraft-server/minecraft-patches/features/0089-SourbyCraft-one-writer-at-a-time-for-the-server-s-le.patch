@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: YanIanZ <iwayanbagusaryadarma@student.telkomuniversity.ac.id>
+Date: Sun, 29 Nov 2026 18:52:28 +0700
+Subject: [PATCH] SourbyCraft - one writer at a time for the server's level map
+
+MinecraftServer.addLevel and removeLevel copy the level map, change the copy and publish it. A world loads on its creating thread while another unloads on its world shutdown thread; without a lock the later publish drops the other thread's change, so a removed level could come back or an added one go missing. Both now run under one lock. Readers are unchanged: they still take whichever unmodifiable copy was published last.
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 1aed631d6f6f1e617d3b0591ea0e89ef160bf085..71415cf428fce428c4e1994624d20f92f050a10d 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -219,6 +219,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+     private int port = -1;
+     private final LayeredRegistryAccess<RegistryLayer> registries;
+     private Map<ResourceKey<Level>, ServerLevel> levels = Maps.newLinkedHashMap();
++    private final Object levelsLock = new Object(); // SourbyCraft - one writer at a time: a world loads on its creating thread while another unloads on its shutdown thread
+     private PlayerList playerList;
+     private volatile boolean running = true;
+     public volatile boolean isRestarting = false; // Paper - flag to signify we're attempting to restart
+@@ -2013,17 +2014,21 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+ 
+     // CraftBukkit start
+     public void addLevel(ServerLevel level) {
++        synchronized (this.levelsLock) { // SourbyCraft - two unsynchronised copy-and-replace writers lose one of the two changes
+         Map<ResourceKey<Level>, ServerLevel> oldLevels = this.levels;
+         Map<ResourceKey<Level>, ServerLevel> newLevels = Maps.newLinkedHashMap(oldLevels);
+         newLevels.put(level.dimension(), level);
+         this.levels = Collections.unmodifiableMap(newLevels);
++        } // SourbyCraft
+     }
+ 
+     public void removeLevel(ServerLevel level) {
++        synchronized (this.levelsLock) { // SourbyCraft - two unsynchronised copy-and-replace writers lose one of the two changes
+         Map<ResourceKey<Level>, ServerLevel> oldLevels = this.levels;
+         Map<ResourceKey<Level>, ServerLevel> newLevels = Maps.newLinkedHashMap(oldLevels);
+         newLevels.remove(level.dimension());
+         this.levels = Collections.unmodifiableMap(newLevels);
++        } // SourbyCraft
+     }
+     // CraftBukkit end
+ 
